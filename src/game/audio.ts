@@ -20,9 +20,41 @@ interface Song {
   chords: string[][]; // akord na takt (8 ósemek)
   drums: boolean;
   lead: Wave;
+  tr?: number; // transpozycja w półtonach
 }
 
 const SONGS: Record<string, Song> = {
+  cave: {
+    bpm: 100,
+    lead: 'triangle',
+    drums: true,
+    melody:
+      'A4 . C5 . E5 . D5 C5 B4 . G4 . A4 - - - E4 . A4 . C5 . B4 A4 G4 - - - . . . . ' +
+      'F4 . A4 . C5 . B4 A4 G4 . E4 . G4 - - - A4 . C5 . E5 . G5 F5 E5 - - - . . . .',
+    bass:
+      'A2 . . . E2 . . . G2 . . . E2 . . . A2 . . . E2 . . . E2 . . . E2 . . . ' +
+      'F2 . . . C3 . . . G2 . . . E2 . . . A2 . . . C3 . . . A2 . . . A2 . . .',
+    chords: [
+      ['A3', 'C4', 'E4'], ['G3', 'B3', 'D4'], ['A3', 'C4', 'E4'], ['E3', 'G#3', 'B3'],
+      ['F3', 'A3', 'C4'], ['C4', 'E4', 'G4'], ['A3', 'C4', 'E4'], ['A3', 'C4', 'E4'],
+    ],
+  },
+  castle: {
+    bpm: 140,
+    lead: 'square',
+    drums: true,
+    melody:
+      'D5 . D5 D5 F5 . A5 . G5 . F5 . E5 . D5 . C5 . C5 C5 E5 . G5 . F5 . E5 . D5 - - - ' +
+      'A5 . A5 A5 G5 . F5 . E5 . F5 . G5 . A5 . F5 . E5 . D5 . C5 . D5 - - - . . . .',
+    bass:
+      'D3 . A2 . D3 . A2 . G2 . D3 . G2 . A2 . C3 . E3 . C3 . E3 . D3 . A2 . D3 . A2 . ' +
+      'F2 . C3 . F2 . C3 . C3 . G2 . C3 . G2 . A#2 . F2 . A#2 . A2 . D3 . A2 . D3 . D3 .',
+    chords: [
+      ['D4', 'F4', 'A4'], ['G3', 'A#3', 'D4'], ['C4', 'E4', 'G4'], ['D4', 'F4', 'A4'],
+      ['F3', 'A3', 'C4'], ['C4', 'E4', 'G4'], ['A#3', 'D4', 'F4'], ['D4', 'F4', 'A4'],
+    ],
+  },
+
   meadow: {
     bpm: 136,
     lead: 'square',
@@ -70,11 +102,11 @@ const SONGS: Record<string, Song> = {
   },
 };
 
-function parseSeq(s: string): (number | null | '-')[] {
+function parseSeq(s: string, tr = 0): (number | null | '-')[] {
   return s
     .trim()
     .split(/\s+/)
-    .map((t) => (t === '.' ? null : t === '-' ? '-' : midi(t)));
+    .map((t) => (t === '.' ? null : t === '-' ? '-' : midi(t) + tr));
 }
 
 class AudioEngine {
@@ -232,9 +264,50 @@ class AudioEngine {
   poof(delay = 0) {
     this.noise(0.3, 0.2, { type: 'bandpass', freq: 3000, to: 400, q: 1.2, delay });
   }
+  /** Szczeknięcie mopsa: krótkie, chrapliwe „ruf!” przez nos + sapnięcie na końcu. */
   bark() {
-    this.tone(330, 0.13, 'sawtooth', 0.25, { to: 190, filter: 1400 });
-    this.noise(0.08, 0.12, { type: 'bandpass', freq: 1500, q: 2 });
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    const p = 0.92 + Math.random() * 0.16; // każde szczeknięcie trochę inne
+    // struny głosowe: piła z szybkim skokiem i spadkiem wysokości
+    const o = c.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(300 * p, t);
+    o.frequency.linearRampToValueAtTime(470 * p, t + 0.025);
+    o.frequency.exponentialRampToValueAtTime(260 * p, t + 0.16);
+    // chrypka: szybkie drganie wysokości
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = 55;
+    lg.gain.value = 35;
+    lfo.connect(lg).connect(o.frequency);
+    // „pysk”: dwa formanty jak w sylabie „ruf”
+    const f1 = c.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.value = 650;
+    f1.Q.value = 4;
+    const f2 = c.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.value = 1450;
+    f2.Q.value = 6;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.9, t + 0.012);
+    g.gain.setValueAtTime(0.75, t + 0.07);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    o.connect(f1).connect(g);
+    o.connect(f2).connect(g);
+    g.connect(this.sfxBus);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 0.2);
+    lfo.stop(t + 0.2);
+    // szorstki oddech w trakcie szczeknięcia
+    this.noise(0.12, 0.18, { type: 'bandpass', freq: 1100, to: 700, q: 1.5 });
+    // mopsie sapnięcie nosem na końcu
+    this.noise(0.1, 0.12, { type: 'bandpass', freq: 500, q: 3, delay: 0.2 });
+    this.tone(95, 0.1, 'sawtooth', 0.06, { delay: 0.2, vib: 30, vibRate: 30, filter: 600 });
   }
   hurt() {
     this.tone(640, 0.32, 'triangle', 0.2, { to: 260 });
@@ -262,6 +335,19 @@ class AudioEngine {
     this.tone(880, 0.1, 'square', 0.07, { filter: 2500 });
     this.tone(880, 0.1, 'square', 0.07, { filter: 2500, delay: 0.16 });
   }
+  boing() {
+    this.tone(220, 0.3, 'sine', 0.25, { to: 660, vib: 20, vibRate: 18 });
+  }
+  throwSfx() {
+    this.noise(0.15, 0.15, { type: 'bandpass', freq: 1200, to: 2500, q: 2 });
+  }
+  pop() {
+    this.tone(900, 0.06, 'sine', 0.15, { to: 1400 });
+    this.noise(0.05, 0.1, { type: 'highpass', freq: 3000 });
+  }
+  rumble() {
+    this.noise(0.6, 0.35, { type: 'lowpass', freq: 300, to: 120 });
+  }
   click() {
     this.tone(700, 0.06, 'triangle', 0.15, { to: 900 });
   }
@@ -288,8 +374,8 @@ class AudioEngine {
     this.songName = name;
     this.song = SONGS[name] ?? null;
     if (!this.ctx || !this.song) return;
-    this.seqMel = parseSeq(this.song.melody);
-    this.seqBass = parseSeq(this.song.bass);
+    this.seqMel = parseSeq(this.song.melody, this.song.tr ?? 0);
+    this.seqBass = parseSeq(this.song.bass, this.song.tr ?? 0);
     this.step = 0;
     this.nextTime = this.ctx.currentTime + 0.08;
     if (this.timer === null) this.timer = window.setInterval(() => this.schedule(), 25);
@@ -353,7 +439,7 @@ class AudioEngine {
     const within = i % 8;
     if (within % 2 === 1) {
       // wesołe akordy „na raz-dwa”
-      for (const n of s.chords[bar]) this.voice(hz(midi(n)), t, sd * 0.6, 'triangle', 0.035, 3000);
+      for (const n of s.chords[bar]) this.voice(hz(midi(n) + (s.tr ?? 0)), t, sd * 0.6, 'triangle', 0.035, 3000);
     }
     if (s.drums) {
       if (within === 0 || within === 4) {
@@ -382,5 +468,10 @@ class AudioEngine {
     }
   }
 }
+
+// warianty: las = melodia mapy z perkusją, lód = łąka w innej tonacji
+SONGS.forest = { ...SONGS.map, bpm: 126, lead: 'square', drums: true, tr: 2 };
+SONGS.ice = { ...SONGS.meadow, bpm: 118, lead: 'triangle', tr: -3 };
+SONGS.finalboss = { ...SONGS.boss, bpm: 170, tr: 2 };
 
 export const Sound = new AudioEngine();

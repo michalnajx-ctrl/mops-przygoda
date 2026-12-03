@@ -3,6 +3,7 @@ import { GAME_H, textStyle } from '../game/config';
 import { Sound } from '../game/audio';
 import { Save } from '../game/save';
 import { makeTextures, PUG_FOOT_Y, PUG_H, SKINS } from '../game/textures';
+import { makeExtraTextures } from '../game/art';
 import { makeButton, makePanel, makeToggle, toast } from '../game/ui';
 import { LEVEL_NAMES, PLAYABLE, WORLDS } from '../levels/levels';
 
@@ -13,6 +14,7 @@ export class BootScene extends Phaser.Scene {
   }
   create() {
     makeTextures(this);
+    makeExtraTextures(this);
     this.scene.start('Title');
   }
 }
