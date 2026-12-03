@@ -141,6 +141,7 @@ export class GameScene extends Phaser.Scene {
     warn?: Phaser.GameObjects.Text;
   };
   private arenaWalls?: Phaser.Physics.Arcade.StaticGroup;
+  private readonly onPauseKey = () => this.events.emit('pauseRequest');
 
   constructor() {
     super('Game');
@@ -218,14 +219,16 @@ export class GameScene extends Phaser.Scene {
       jump: [kb.addKey(K.SPACE), kb.addKey(K.UP), kb.addKey(K.W), kb.addKey(K.Z)],
       act: [kb.addKey(K.X), kb.addKey(K.J), kb.addKey(K.SHIFT)],
     };
-    kb.on('keydown-ESC', () => this.events.emit('pauseRequest'));
-    kb.on('keydown-P', () => this.events.emit('pauseRequest'));
+    kb.on('keydown-ESC', this.onPauseKey);
+    kb.on('keydown-P', this.onPauseKey);
 
     Sound.playMusic(lv.music);
     Sound.setTempo(1);
     this.scene.launch('Hud');
     this.scene.bringToTop('Hud');
     this.events.once('shutdown', () => {
+      kb.off('keydown-ESC', this.onPauseKey);
+      kb.off('keydown-P', this.onPauseKey);
       Sound.setTempo(1);
       Touch.reset();
     });

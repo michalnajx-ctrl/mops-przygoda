@@ -286,13 +286,17 @@ export class HudScene extends Phaser.Scene {
 
   private restart() {
     const idx = this.gs.level.index;
-    this.scene.stop('Game');
-    this.scene.start('Game', { level: idx });
+    this.exitGame('Game', { level: idx });
   }
 
   private toMap() {
+    this.exitGame('Map');
+  }
+
+  private exitGame(next: string, data?: { level: number }) {
     this.scene.stop('Game');
-    this.scene.start('Map');
+    this.scene.stop('Hud');
+    this.scene.start(next, data);
   }
 
   private showResults(r: LevelResult) {
@@ -334,8 +338,7 @@ export class HudScene extends Phaser.Scene {
         'Dalej ➜',
         () => {
           if (hasNext) {
-            this.scene.stop('Game');
-            this.scene.start('Game', { level: r.index + 1 });
+            this.exitGame('Game', { level: r.index + 1 });
           } else {
             this.toMap();
           }
