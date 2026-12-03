@@ -5,6 +5,8 @@ import { Sound } from '../game/audio';
 import { Save } from '../game/save';
 import { PUG_FOOT_Y, PUG_H, SKINS } from '../game/textures';
 import { getLevel, LevelData, LObj, ROWS } from '../levels/levels';
+import { Boss, BossHost, BOSS_INFO } from '../game/bosses';
+import { DECOR } from '../game/art';
 
 type Body = Phaser.Physics.Arcade.Body;
 type ASprite = Phaser.Physics.Arcade.Sprite;
@@ -21,7 +23,7 @@ interface Item {
 }
 
 interface Enemy {
-  kind: 'snail' | 'ladybug' | 'bee';
+  kind: 'snail' | 'ladybug' | 'bee' | 'hedgehog' | 'bat' | 'penguin' | 'spark';
   body: ASprite;
   vis: Phaser.GameObjects.Sprite;
   dir: number;
@@ -131,15 +133,11 @@ export class GameScene extends Phaser.Scene {
   };
 
   // boss
-  private boss?: {
-    body: ASprite;
-    vis: Phaser.GameObjects.Sprite;
-    state: 'wait' | 'crawl' | 'warn' | 'slide' | 'dizzy' | 'hurt' | 'gone';
-    t: number;
-    dir: number;
-    stars?: Phaser.GameObjects.Text;
-    warn?: Phaser.GameObjects.Text;
-  };
+  private boss?: Boss;
+  bossName = '';
+  private projectiles!: Phaser.Physics.Arcade.Group;
+  private springs!: Phaser.Physics.Arcade.StaticGroup;
+  private icy = false;
   private arenaWalls?: Phaser.Physics.Arcade.StaticGroup;
   private readonly onPauseKey = () => this.events.emit('pauseRequest');
 
@@ -168,6 +166,8 @@ export class GameScene extends Phaser.Scene {
     this.butterflies = [];
     this.turboItems = [];
     this.boss = undefined;
+    this.bossName = '';
+    this.icy = lv.theme === 'ice';
     this.arenaWalls = undefined;
     this.goal = undefined;
     this.frozen = false;
@@ -197,6 +197,8 @@ export class GameScene extends Phaser.Scene {
     this.spikes = this.physics.add.staticGroup();
     this.moverGroup = this.physics.add.group({ allowGravity: false, immovable: true });
     this.enemyGroup = this.physics.add.group();
+    this.projectiles = this.physics.add.group();
+    this.springs = this.physics.add.staticGroup();
 
     let treatIdx = 0;
     for (const o of lv.objs) this.spawn(o, () => treatIdx++);
@@ -363,17 +365,22 @@ export class GameScene extends Phaser.Scene {
     switch (o.t) {
       case 'flower':
       case 'flower2':
-        this.add.image(cx + Phaser.Math.Between(-10, 10), bottom + 6, o.t).setOrigin(0.5, 1).setDepth(3).setScale(0.8 + Math.random() * 0.3);
-        break;
       case 'bush':
-        this.add.image(cx + TILE * 0.5, bottom + 4, 'bush').setOrigin(0.5, 1).setDepth(1);
-        break;
       case 'fence':
-        this.add.image(cx + TILE * 0.5, bottom + 6, 'fence').setOrigin(0.5, 1).setDepth(1);
+      case 'tree': {
+        const [key, tint] = (DECOR[this.level.theme] ?? DECOR.meadow)[o.t] ?? [o.t];
+        const big = o.t === 'bush' || o.t === 'fence';
+        const front = o.t === 'flower' || o.t === 'flower2';
+        const img = this.add
+          .image(cx + (big ? TILE * 0.5 : front ? Phaser.Math.Between(-10, 10) : 0), bottom + (o.t === 'tree' ? 8 : 5), key)
+          .setOrigin(0.5, 1)
+          .setDepth(o.t === 'tree' ? 0 : front ? 3 : 1);
+        if (front) img.setScale(0.8 + Math.random() * 0.3);
+        if (o.t === 'tree') img.setScale(0.9 + Math.random() * 0.3);
+        if (tint !== undefined) img.setTint(tint);
+        if (key === 'torch') this.tweens.add({ targets: img, scaleY: { from: 0.95, to: 1.08 }, yoyo: true, repeat: -1, duration: 220 + Math.random() * 120 });
         break;
-      case 'tree':
-        this.add.image(cx, bottom + 8, 'tree').setOrigin(0.5, 1).setDepth(0).setScale(0.9 + Math.random() * 0.3);
-        break;
+      }
       case 'bone':
       case 'treat':
       case 'heart':
@@ -462,45 +469,107 @@ export class GameScene extends Phaser.Scene {
       case 'snail':
       case 'ladybug':
       case 'bee':
-        this.spawnEnemy(o.t, cx, o.t === 'bee' ? cy : bottom, o.range ?? 2);
+      case 'hedgehog':
+      case 'bat':
+      case 'penguin':
+      case 'spark':
+        this.spawnEnemy(o.t, cx, o.t === 'bee' || o.t === 'bat' ? cy : bottom, o.range ?? 2, o.speed);
         break;
+      case 'crumble': {
+        const len = o.len ?? 2;
+        const ts = this.add.tileSprite(o.x * TILE, o.y * TILE, len * TILE, 22, 'crumble').setOrigin(0, 0).setDepth(4);
+        this.physics.add.existing(ts, true);
+        (ts.body as Phaser.Physics.Arcade.StaticBody).setSize(len * TILE, 18).setOffset(0, 2);
+        ts.setData('crumble', true).setData('home', ts.y);
+        this.planks.add(ts);
+        break;
+      }
+      case 'spring': {
+        const sp = this.springs.create(cx, bottom - 24, 'spring', 0) as Phaser.Physics.Arcade.Sprite;
+        sp.setDepth(5);
+        (sp.body as Phaser.Physics.Arcade.StaticBody).setSize(40, 20).setOffset(4, 26);
+        break;
+      }
       case 'boss':
         this.spawnBoss(cx, bottom);
         break;
     }
   }
 
-  private spawnEnemy(kind: Enemy['kind'], x: number, y: number, range: number) {
-    const size = kind === 'snail' ? [40, 30] : kind === 'ladybug' ? [40, 26] : [36, 30];
-    const body = this.physics.add.sprite(x, kind === 'bee' ? y : y - size[1] / 2, 'white').setVisible(false);
+  private spawnEnemy(kind: Enemy['kind'], x: number, y: number, range: number, speed?: number) {
+    const SIZES: Record<Enemy['kind'], [number, number]> = {
+      snail: [40, 30], ladybug: [40, 26], bee: [36, 30], hedgehog: [44, 30], bat: [38, 26], penguin: [36, 38], spark: [30, 32],
+    };
+    const SPEED: Record<Enemy['kind'], number> = { snail: 45, ladybug: 85, bee: 0, hedgehog: 60, bat: 90, penguin: 140, spark: 0 };
+    const flying = kind === 'bee' || kind === 'bat';
+    const size = SIZES[kind];
+    const body = this.physics.add.sprite(x, flying ? y : y - size[1] / 2, 'white').setVisible(false);
     body.body!.setSize(size[0], size[1], true);
     this.enemyGroup.add(body);
     const b = body.body as Body;
-    if (kind === 'bee') b.setAllowGravity(false);
+    if (flying) b.setAllowGravity(false);
     const vis = this.add.sprite(x, y, kind, 0).setScale(0.5).setDepth(8);
-    vis.setOrigin(0.5, kind === 'bee' ? 0.6 : 0.93);
+    vis.setOrigin(0.5, flying ? 0.6 : kind === 'spark' ? 0.9 : 0.93);
     const e: Enemy = {
       kind,
       body,
       vis,
       dir: -1,
-      speed: kind === 'snail' ? 45 : kind === 'ladybug' ? 85 : 0,
+      speed: speed ?? SPEED[kind],
       alive: true,
       sleep: 0,
-      baseY: y,
+      baseY: flying ? y : body.y,
       range: range * TILE,
       t: Math.random() * 6,
     };
+    if (kind === 'spark') {
+      // iskierka podskakuje w miejscu (z dziury lub z ziemi)
+      b.setAllowGravity(true);
+      e.t = Math.random() * 1.5;
+    }
     body.setData('enemy', e);
     this.enemies.push(e);
   }
 
   private spawnBoss(x: number, bottom: number) {
-    const body = this.physics.add.sprite(x, bottom - 65, 'white').setVisible(false);
-    body.body!.setSize(150, 120, true);
-    const vis = this.add.sprite(x, bottom, 'boss', 0).setScale(0.85).setOrigin(0.5, 0.92).setDepth(8).setFlipX(true);
-    this.boss = { body, vis, state: 'wait', t: 0, dir: -1 };
-    this.bossHp = this.bossMax;
+    const kind = this.level.boss ?? 'snail';
+    const host: BossHost = {
+      scene: this,
+      px: () => this.p.x,
+      py: () => this.p.y,
+      arenaX0: (this.level.arena?.x0 ?? 0) * TILE,
+      arenaX1: (this.level.arena?.x1 ?? this.level.width) * TILE,
+      groundY: 12 * TILE,
+      dust: (dx, dy, n) => this.fxDust.explode(n, dx, dy),
+      poof: (px, py, sc) => this.poof(px, py, sc),
+      shoot: (k, sx, sy, vx, vy) => this.shoot(k, sx, sy, vx, vy),
+      defeated: () => this.defeatBoss(),
+    };
+    this.boss = new Boss(host, kind, x, bottom);
+    this.bossName = BOSS_INFO[kind].name;
+    this.bossMax = this.boss.max;
+    this.bossHp = this.boss.hp;
+  }
+
+  private shoot(kind: 'snowball' | 'bubble' | 'wave', x: number, y: number, vx: number, vy: number) {
+    const key = kind === 'wave' ? 'spark' : kind;
+    const pr = this.physics.add.sprite(x, y, key, 0).setDepth(9);
+    this.projectiles.add(pr);
+    const b = pr.body as Body;
+    pr.setData('kind', kind).setData('life', kind === 'wave' ? 3.2 : 6);
+    if (kind === 'snowball') {
+      pr.setScale(0.9);
+      b.setCircle(14, 6, 6);
+    } else if (kind === 'bubble') {
+      pr.setScale(0.9);
+      b.setAllowGravity(false);
+      b.setCircle(16, 10, 10);
+    } else {
+      pr.setScale(0.6);
+      b.setAllowGravity(false);
+      b.setSize(30, 34).setOffset(13, 18);
+    }
+    b.setVelocity(vx, vy);
   }
 
   private makePlayer(tx: number, ty: number) {
@@ -521,9 +590,75 @@ export class GameScene extends Phaser.Scene {
 
   private oneWay = (pl: unknown, plat: unknown): boolean => {
     const b = (pl as ASprite).body as Body;
-    const top = ((plat as Phaser.GameObjects.GameObject).body as Body | Phaser.Physics.Arcade.StaticBody).top;
-    return b.velocity.y >= 0 && b.prev.y + b.height <= top + 6;
+    const go = plat as Phaser.GameObjects.TileSprite;
+    const top = (go.body as Body | Phaser.Physics.Arcade.StaticBody).top;
+    const ok = b.velocity.y >= 0 && b.prev.y + b.height <= top + 6;
+    if (ok && go.getData?.('crumble') && !go.getData('falling')) this.startCrumble(go);
+    return ok;
   };
+
+  private startCrumble(ts: Phaser.GameObjects.TileSprite) {
+    ts.setData('falling', true);
+    const home = ts.getData('home') as number;
+    this.tweens.add({ targets: ts, x: ts.x + 3, yoyo: true, repeat: 5, duration: 45 });
+    this.time.delayedCall(550, () => {
+      (ts.body as Phaser.Physics.Arcade.StaticBody).enable = false;
+      this.fxCrate.explode(8, ts.x + ts.width / 2, ts.y + 10);
+      Sound.crate();
+      this.tweens.add({ targets: ts, y: ts.y + 260, alpha: 0, duration: 600, ease: 'Quad.in' });
+      this.time.delayedCall(3200, () => {
+        ts.setY(home).setAlpha(0);
+        (ts.body as Phaser.Physics.Arcade.StaticBody).enable = true;
+        (ts.body as Phaser.Physics.Arcade.StaticBody).updateFromGameObject();
+        (ts.body as Phaser.Physics.Arcade.StaticBody).setSize(ts.width, 18).setOffset(0, 2);
+        ts.setData('falling', false);
+        this.tweens.add({ targets: ts, alpha: 1, duration: 300 });
+      });
+    });
+  }
+
+  private bounceSpring(sp: Phaser.Physics.Arcade.Sprite) {
+    if (!(this.pb.touching.down || this.pb.blocked.down)) return;
+    this.pb.setVelocityY(-1080);
+    this.jumping = false;
+    this.sx = 0.75;
+    this.sy = 1.3;
+    Sound.boing();
+    sp.setFrame(1);
+    this.time.delayedCall(180, () => sp.setFrame(0));
+  }
+
+  private hitProjectile(pr: Phaser.Physics.Arcade.Sprite) {
+    if (!pr.active) return;
+    if (this.turboTime > 0 || this.invuln > 0) return;
+    this.hurt(false, pr.x);
+    if (pr.getData('kind') !== 'wave') this.popProjectile(pr);
+  }
+
+  private popProjectile(pr: Phaser.Physics.Arcade.Sprite) {
+    if (!pr.active || pr.getData('kind') === 'wave') return;
+    this.fxDust.explode(6, pr.x, pr.y);
+    if (pr.getData('kind') === 'bubble') Sound.pop();
+    pr.destroy();
+  }
+
+  private updateProjectiles(dt: number) {
+    for (const o of this.projectiles.getChildren() as Phaser.Physics.Arcade.Sprite[]) {
+      const life = (o.getData('life') as number) - dt;
+      o.setData('life', life);
+      if (o.getData('kind') === 'wave') {
+        o.setFrame(Math.floor(this.time.now / 90) % 2);
+        if (Math.floor(this.time.now / 60) % 2) this.fxDust.explode(1, o.x, o.y + 14);
+      } else if (o.getData('kind') === 'snowball') o.angle += 360 * dt;
+      else o.x += Math.sin(this.time.now / 300 + o.y) * 0.6;
+      const arena = this.level.arena;
+      const out = arena && (o.x < arena.x0 * TILE + TILE || o.x > arena.x1 * TILE - TILE);
+      if (life <= 0 || out || o.y > GAME_H + 50) {
+        this.fxDust.explode(4, o.x, o.y);
+        o.destroy();
+      }
+    }
+  }
 
   private makeColliders() {
     this.physics.add.collider(this.p, this.layer);
@@ -546,6 +681,9 @@ export class GameScene extends Phaser.Scene {
       return true;
     });
     this.physics.add.overlap(this.p, this.spikes, () => this.hurt(true));
+    this.physics.add.collider(this.p, this.springs, (_p, sp) => this.bounceSpring(sp as Phaser.Physics.Arcade.Sprite));
+    this.physics.add.overlap(this.p, this.projectiles, (_p, pr) => this.hitProjectile(pr as Phaser.Physics.Arcade.Sprite));
+    this.physics.add.collider(this.projectiles, this.layer, (pr) => this.popProjectile(pr as Phaser.Physics.Arcade.Sprite));
     this.physics.add.collider(this.enemyGroup, this.layer);
     this.physics.add.collider(this.enemyGroup, this.crates);
     this.physics.add.collider(this.enemyGroup, this.boxes);
@@ -566,6 +704,7 @@ export class GameScene extends Phaser.Scene {
     this.updateItems(dt);
     this.updateEnemies(dt);
     this.updateBoss(dt);
+    this.updateProjectiles(dt);
     this.updateSigns();
     this.updateCheckpoints();
     if (!this.complete && this.goal && Math.abs(this.p.x - this.goalX) < 40 && this.p.y > this.goal.y - 140) this.finishLevel();
@@ -617,12 +756,12 @@ export class GameScene extends Phaser.Scene {
     const target = ix * maxV;
     const vx = b.velocity.x;
     if (ix !== 0) {
-      const acc = onGround ? PHYS.accelGround : PHYS.accelAir;
+      const acc = onGround ? (this.icy ? PHYS.accelGround * 0.45 : PHYS.accelGround) : PHYS.accelAir;
       const turnBoost = Math.sign(target) !== Math.sign(vx) && vx !== 0 ? 1.8 : 1;
       b.setVelocityX(Phaser.Math.Linear(vx, target, 0) + Phaser.Math.Clamp(target - vx, -acc * turnBoost * dt, acc * turnBoost * dt));
       this.facing = ix > 0 ? 1 : -1;
     } else {
-      const dec = (onGround ? PHYS.decelGround : 700) * dt;
+      const dec = (onGround ? (this.icy ? 380 : PHYS.decelGround) : 700) * dt;
       b.setVelocityX(Math.abs(vx) <= dec ? 0 : vx - Math.sign(vx) * dec);
     }
 
@@ -834,6 +973,20 @@ export class GameScene extends Phaser.Scene {
           e.zzz = undefined;
           e.vis.clearTint();
         }
+      } else if (e.kind === 'bat') {
+        e.body.x += e.dir * e.speed * dt;
+        e.body.y = e.baseY + Math.sin(e.t * 3) * 26;
+        if (Math.abs(e.body.x - (e.vis.getData('x0') ?? (e.vis.setData('x0', e.body.x), e.body.x))) > e.range) e.dir *= -1;
+        e.vis.setFrame(Math.floor(e.t * 10) % 2);
+      } else if (e.kind === 'spark') {
+        // skacze co chwilę w górę
+        b.setVelocityX(0);
+        if (b.blocked.down && e.t > 1.4) {
+          e.t = 0;
+          b.setVelocityY(-760);
+        }
+        e.vis.setFrame(Math.floor(e.t * 8) % 2);
+        e.dir = this.p.x < e.body.x ? -1 : 1;
       } else if (e.kind === 'bee') {
         e.body.y = e.baseY + Math.sin(e.t * 1.8) * e.range * 0.5;
         e.body.x += Math.sin(e.t * 0.9) * 0.6;
@@ -851,8 +1004,8 @@ export class GameScene extends Phaser.Scene {
         e.vis.setFrame(Math.floor(e.t * (e.kind === 'snail' ? 3 : 9)) % 2);
       }
       e.vis.x = e.body.x;
-      e.vis.y = e.kind === 'bee' ? e.body.y : b.bottom + 2;
-      e.vis.setFlipX(e.dir > 0);
+      e.vis.y = e.kind === 'bee' || e.kind === 'bat' ? e.body.y : b.bottom + 2;
+      e.vis.setFlipX(e.dir < 0);
     }
   }
 
@@ -866,6 +1019,15 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const fromAbove = pb.velocity.y > 30 && pb.prev.y + pb.height <= eb.top + 14;
+    const spiky = (e.kind === 'hedgehog' && e.sleep <= 0) || e.kind === 'spark';
+    if (fromAbove && spiky) {
+      // jeż ma kolce: odbija mopsa (HAU! go usypia, wtedy można skoczyć)
+      pb.setVelocityY(-PHYS.stompBounce * 0.9);
+      this.jumping = false;
+      if (e.kind === 'hedgehog') this.popText(e.vis.x, e.vis.y - 50, 'Kłuje! Szczeknij!', '#ffffff', 22);
+      this.hurt(false, e.body.x);
+      return;
+    }
     if (fromAbove) {
       this.defeatEnemy(e, true);
       const held = Touch.jumpHeld || this.keyDown(this.keys.jump);
@@ -999,10 +1161,7 @@ export class GameScene extends Phaser.Scene {
         if (!e.zzz) e.zzz = this.add.image(e.vis.x, e.vis.y - 40, 'zzz').setDepth(15).setScale(0.8);
       }
     }
-    if (this.boss && this.boss.state === 'crawl' && Phaser.Math.Distance.Between(x, y, this.boss.body.x, this.boss.body.y) < 220) {
-      // boss tylko się na moment dziwi
-      this.boss.t = Math.min(this.boss.t, 0.3);
-    }
+    if (this.boss && Phaser.Math.Distance.Between(x, y, this.boss.body.x, this.boss.body.y) < 240) this.boss.barked();
   }
 
   private startTurbo() {
@@ -1113,97 +1272,23 @@ export class GameScene extends Phaser.Scene {
     const B = this.boss;
     const arena = this.level.arena;
     if (!B || !arena) return;
-    const bb = B.body.body as Body;
     if (B.state === 'wait') {
-      bb.setVelocityX(0);
-      B.vis.setPosition(B.body.x, bb.bottom + 2);
+      B.b.setVelocityX(0);
+      B.update(dt);
       if (this.p.x > arena.x0 * TILE + Math.min(this.cameras.main.width / 2, (arena.x1 - arena.x0) * TILE * 0.4)) this.startBoss();
       return;
     }
-    if (B.state === 'gone') return;
-    B.t -= dt;
-    const toward = this.p.x < B.body.x ? -1 : 1;
-    const lost = this.bossMax - this.bossHp;
-    switch (B.state) {
-      case 'crawl':
-        B.dir = toward;
-        bb.setVelocityX(B.dir * (55 + lost * 30));
-        B.vis.setFrame(0);
-        if (B.t <= 0) {
-          B.state = 'warn';
-          B.t = 1.0;
-          bb.setVelocityX(0);
-          Sound.bossWarn();
-          B.warn = this.add.text(B.body.x, B.body.y - 130, '!', textStyle(56, '#ff4d6d', 8)).setOrigin(0.5).setDepth(30);
-          this.tweens.add({ targets: B.warn, scale: { from: 0.5, to: 1.2 }, yoyo: true, repeat: 2, duration: 160 });
-        }
-        break;
-      case 'warn':
-        B.vis.setFrame(1);
-        bb.setVelocityX(0);
-        B.warn?.setPosition(B.body.x, B.body.y - 130);
-        if (B.t <= 0) {
-          B.warn?.destroy();
-          B.state = 'slide';
-          B.dir = toward;
-          B.t = 4;
-        }
-        break;
-      case 'slide': {
-        B.vis.setFrame(1);
-        bb.setVelocityX(B.dir * (360 + lost * 50));
-        const hitWall = (B.dir < 0 && (bb.blocked.left || bb.touching.left)) || (B.dir > 0 && (bb.blocked.right || bb.touching.right));
-        if (hitWall || B.t <= 0) {
-          bb.setVelocityX(0);
-          this.cameras.main.shake(160, 0.008);
-          Sound.crate();
-          this.fxDust.explode(14, B.body.x + B.dir * 70, bb.bottom);
-          B.state = 'dizzy';
-          B.t = 2.6 - lost * 0.3;
-          B.stars = this.add.text(B.body.x, B.body.y - 110, '★ ★ ★', textStyle(30, '#ffd23f', 5)).setOrigin(0.5).setDepth(30);
-        }
-        break;
-      }
-      case 'dizzy':
-        B.vis.setFrame(2);
-        bb.setVelocityX(0);
-        if (B.stars) {
-          B.stars.setPosition(B.body.x + Math.sin(this.time.now / 120) * 14, B.body.y - 110);
-        }
-        if (B.t <= 0) {
-          B.stars?.destroy();
-          B.state = 'crawl';
-          B.t = 2.2;
-        }
-        break;
-      case 'hurt':
-        bb.setVelocityX(0);
-        B.vis.setFrame(2);
-        B.vis.setAlpha(Math.floor(B.t * 14) % 2 ? 0.4 : 1);
-        if (B.t <= 0) {
-          B.vis.setAlpha(1);
-          if (this.bossHp <= 0) this.defeatBoss();
-          else {
-            B.state = 'crawl';
-            B.t = 1.6;
-          }
-        }
-        break;
-    }
-    B.vis.x = B.body.x + (B.state === 'warn' ? Math.sin(this.time.now / 25) * 4 : 0);
-    B.vis.y = bb.bottom + 2;
-    B.vis.setFlipX(B.dir > 0 ? false : true);
-    if (B.state === 'slide') this.fxDust.explode(1, B.body.x - B.dir * 70, bb.bottom);
+    B.update(dt);
+    this.bossHp = B.hp;
   }
 
   private startBoss() {
     const B = this.boss!;
     const arena = this.level.arena!;
-    B.state = 'crawl';
-    B.t = 2.5;
+    B.start();
     this.bossActive = true;
-    this.events.emit('bossStart', 'Król Ślimaków');
-    Sound.playMusic('boss');
+    this.events.emit('bossStart', this.bossName);
+    Sound.playMusic(BOSS_INFO[B.kind].music);
     const cam = this.cameras.main;
     const x0 = arena.x0 * TILE;
     const x1 = arena.x1 * TILE;
@@ -1217,7 +1302,6 @@ export class GameScene extends Phaser.Scene {
     }
     this.physics.add.collider(this.p, this.arenaWalls);
     this.physics.add.collider(B.body, this.arenaWalls);
-    // zamknięcie areny krzakami (wizualnie)
     for (const wx of [x0, x1 - TILE]) {
       for (let y = 9; y < 12; y++) {
         const img = this.add.image(wx + TILE / 2, y * TILE + TILE / 2, 'crate').setDepth(5).setScale(0);
@@ -1228,48 +1312,47 @@ export class GameScene extends Phaser.Scene {
 
   private touchBoss() {
     const B = this.boss;
-    if (!B || B.state === 'wait' || B.state === 'gone' || B.state === 'hurt' || this.fainted) return;
+    if (!B || !B.touchable() || this.fainted || this.complete) return;
     const pb = this.pb;
-    const bb = B.body.body as Body;
-    const fromAbove = pb.velocity.y > 30 && pb.prev.y + pb.height <= bb.top + 22;
-    if (fromAbove) {
-      if (B.state === 'crawl' || B.state === 'dizzy') {
-        this.bossHp--;
-        B.stars?.destroy();
-        B.state = 'hurt';
-        B.t = 0.9;
-        Sound.bossHit();
-        this.poof(B.body.x, bb.top, 0.7);
-        this.popText(B.body.x, bb.top - 40, this.bossHp > 0 ? 'Chrum!' : 'A-PSIK!', '#ffffff', 34);
-        this.events.emit('bossHit', this.bossHp);
-        pb.setVelocityY(-PHYS.stompBounce * 1.15);
-        pb.setVelocityX((this.p.x < B.body.x ? -1 : 1) * 260);
-      } else {
-        // muszla jest sprężysta – boing!
-        Sound.bump();
-        pb.setVelocityY(-PHYS.stompBounce);
-      }
+    const bb = B.b;
+    const fromAbove = pb.velocity.y > 30 && pb.prev.y + pb.height <= bb.top + 24;
+    if (fromAbove && B.stompable()) {
+      B.hit();
+      this.bossHp = B.hp;
+      this.poof(B.body.x, bb.top, 0.7);
+      this.popText(B.body.x, bb.top - 40, B.hp > 0 ? Phaser.Utils.Array.GetRandom(FUNNY_STOMP) : 'A-PSIK!', '#ffffff', 34);
+      this.events.emit('bossHit', B.hp);
+      pb.setVelocityY(-PHYS.stompBounce * 1.15);
+      pb.setVelocityX((this.p.x < B.body.x ? -1 : 1) * 260);
       this.sx = 1.25;
       this.sy = 0.8;
       return;
     }
-    if (B.state === 'slide' || B.state === 'crawl') this.hurt(false, B.body.x);
-    else pb.setVelocityX((this.p.x < B.body.x ? -1 : 1) * 220);
+    if (B.harmful() && this.turboTime <= 0) {
+      this.hurt(false, B.body.x);
+      return;
+    }
+    if (fromAbove) {
+      // sprężysty boss – boing!
+      Sound.bump();
+      pb.setVelocityY(-PHYS.stompBounce);
+      this.sx = 1.25;
+      this.sy = 0.8;
+    } else pb.setVelocityX((this.p.x < B.body.x ? -1 : 1) * 220);
   }
 
   private defeatBoss() {
     const B = this.boss!;
-    B.state = 'gone';
-    (B.body.body as Body).enable = false;
+    B.destroyFx();
     this.bossActive = false;
     this.events.emit('bossDefeated');
     Sound.sneeze();
+    for (const pr of this.projectiles.getChildren().slice()) pr.destroy();
     for (let i = 0; i < 4; i++) this.time.delayedCall(i * 140, () => this.poof(B.body.x + Phaser.Math.Between(-40, 40), B.body.y + Phaser.Math.Between(-30, 20), 1.4));
     this.tweens.add({ targets: B.vis, scale: 0.05, alpha: 0, duration: 500, delay: 200 });
     this.fxConf.explode(60, B.body.x, B.body.y - 40);
     this.popText(B.body.x, B.body.y - 100, 'Brawo!', '#ffd23f', 44);
     Sound.playMusic(this.level.music);
-    // z nieba spada buda – meta
     const arena = this.level.arena!;
     const gx = (arena.x1 - 5) * TILE;
     const gy = 12 * TILE + 6;

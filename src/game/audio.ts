@@ -20,9 +20,41 @@ interface Song {
   chords: string[][]; // akord na takt (8 ósemek)
   drums: boolean;
   lead: Wave;
+  tr?: number; // transpozycja w półtonach
 }
 
 const SONGS: Record<string, Song> = {
+  cave: {
+    bpm: 100,
+    lead: 'triangle',
+    drums: true,
+    melody:
+      'A4 . C5 . E5 . D5 C5 B4 . G4 . A4 - - - E4 . A4 . C5 . B4 A4 G4 - - - . . . . ' +
+      'F4 . A4 . C5 . B4 A4 G4 . E4 . G4 - - - A4 . C5 . E5 . G5 F5 E5 - - - . . . .',
+    bass:
+      'A2 . . . E2 . . . G2 . . . E2 . . . A2 . . . E2 . . . E2 . . . E2 . . . ' +
+      'F2 . . . C3 . . . G2 . . . E2 . . . A2 . . . C3 . . . A2 . . . A2 . . .',
+    chords: [
+      ['A3', 'C4', 'E4'], ['G3', 'B3', 'D4'], ['A3', 'C4', 'E4'], ['E3', 'G#3', 'B3'],
+      ['F3', 'A3', 'C4'], ['C4', 'E4', 'G4'], ['A3', 'C4', 'E4'], ['A3', 'C4', 'E4'],
+    ],
+  },
+  castle: {
+    bpm: 140,
+    lead: 'square',
+    drums: true,
+    melody:
+      'D5 . D5 D5 F5 . A5 . G5 . F5 . E5 . D5 . C5 . C5 C5 E5 . G5 . F5 . E5 . D5 - - - ' +
+      'A5 . A5 A5 G5 . F5 . E5 . F5 . G5 . A5 . F5 . E5 . D5 . C5 . D5 - - - . . . .',
+    bass:
+      'D3 . A2 . D3 . A2 . G2 . D3 . G2 . A2 . C3 . E3 . C3 . E3 . D3 . A2 . D3 . A2 . ' +
+      'F2 . C3 . F2 . C3 . C3 . G2 . C3 . G2 . A#2 . F2 . A#2 . A2 . D3 . A2 . D3 . D3 .',
+    chords: [
+      ['D4', 'F4', 'A4'], ['G3', 'A#3', 'D4'], ['C4', 'E4', 'G4'], ['D4', 'F4', 'A4'],
+      ['F3', 'A3', 'C4'], ['C4', 'E4', 'G4'], ['A#3', 'D4', 'F4'], ['D4', 'F4', 'A4'],
+    ],
+  },
+
   meadow: {
     bpm: 136,
     lead: 'square',
@@ -70,11 +102,11 @@ const SONGS: Record<string, Song> = {
   },
 };
 
-function parseSeq(s: string): (number | null | '-')[] {
+function parseSeq(s: string, tr = 0): (number | null | '-')[] {
   return s
     .trim()
     .split(/\s+/)
-    .map((t) => (t === '.' ? null : t === '-' ? '-' : midi(t)));
+    .map((t) => (t === '.' ? null : t === '-' ? '-' : midi(t) + tr));
 }
 
 class AudioEngine {
@@ -262,6 +294,19 @@ class AudioEngine {
     this.tone(880, 0.1, 'square', 0.07, { filter: 2500 });
     this.tone(880, 0.1, 'square', 0.07, { filter: 2500, delay: 0.16 });
   }
+  boing() {
+    this.tone(220, 0.3, 'sine', 0.25, { to: 660, vib: 20, vibRate: 18 });
+  }
+  throwSfx() {
+    this.noise(0.15, 0.15, { type: 'bandpass', freq: 1200, to: 2500, q: 2 });
+  }
+  pop() {
+    this.tone(900, 0.06, 'sine', 0.15, { to: 1400 });
+    this.noise(0.05, 0.1, { type: 'highpass', freq: 3000 });
+  }
+  rumble() {
+    this.noise(0.6, 0.35, { type: 'lowpass', freq: 300, to: 120 });
+  }
   click() {
     this.tone(700, 0.06, 'triangle', 0.15, { to: 900 });
   }
@@ -288,8 +333,8 @@ class AudioEngine {
     this.songName = name;
     this.song = SONGS[name] ?? null;
     if (!this.ctx || !this.song) return;
-    this.seqMel = parseSeq(this.song.melody);
-    this.seqBass = parseSeq(this.song.bass);
+    this.seqMel = parseSeq(this.song.melody, this.song.tr ?? 0);
+    this.seqBass = parseSeq(this.song.bass, this.song.tr ?? 0);
     this.step = 0;
     this.nextTime = this.ctx.currentTime + 0.08;
     if (this.timer === null) this.timer = window.setInterval(() => this.schedule(), 25);
@@ -353,7 +398,7 @@ class AudioEngine {
     const within = i % 8;
     if (within % 2 === 1) {
       // wesołe akordy „na raz-dwa”
-      for (const n of s.chords[bar]) this.voice(hz(midi(n)), t, sd * 0.6, 'triangle', 0.035, 3000);
+      for (const n of s.chords[bar]) this.voice(hz(midi(n) + (s.tr ?? 0)), t, sd * 0.6, 'triangle', 0.035, 3000);
     }
     if (s.drums) {
       if (within === 0 || within === 4) {
@@ -382,5 +427,10 @@ class AudioEngine {
     }
   }
 }
+
+// warianty: las = melodia mapy z perkusją, lód = łąka w innej tonacji
+SONGS.forest = { ...SONGS.map, bpm: 126, lead: 'square', drums: true, tr: 2 };
+SONGS.ice = { ...SONGS.meadow, bpm: 118, lead: 'triangle', tr: -3 };
+SONGS.finalboss = { ...SONGS.boss, bpm: 170, tr: 2 };
 
 export const Sound = new AudioEngine();

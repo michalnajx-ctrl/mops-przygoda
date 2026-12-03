@@ -2,10 +2,10 @@
 // Postacie rysowane w podwójnej rozdzielczości i wyświetlane w skali 0.5 – są ostre na ekranach HD.
 import { TILE } from './config';
 
-const OL = '#3d2414';
-type Ctx = CanvasRenderingContext2D;
+export const OL = '#3d2414';
+export type Ctx = CanvasRenderingContext2D;
 
-function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void) {
+export function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void) {
   if (scene.textures.exists(key)) scene.textures.remove(key);
   const t = scene.textures.createCanvas(key, w, h)!;
   const c = t.context;
@@ -16,7 +16,7 @@ function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw:
   return t;
 }
 
-function sheet(scene: Phaser.Scene, key: string, fw: number, fh: number, n: number, draw: (c: Ctx, i: number) => void) {
+export function sheet(scene: Phaser.Scene, key: string, fw: number, fh: number, n: number, draw: (c: Ctx, i: number) => void) {
   const t = canvasTex(scene, key, fw * n, fh, (c) => {
     for (let i = 0; i < n; i++) {
       c.save();
@@ -32,7 +32,7 @@ function sheet(scene: Phaser.Scene, key: string, fw: number, fh: number, n: numb
   return t;
 }
 
-function ell(c: Ctx, x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient | null, stroke = true, lw = 5, rot = 0) {
+export function ell(c: Ctx, x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient | null, stroke = true, lw = 5, rot = 0) {
   c.beginPath();
   c.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
   if (fill) {
@@ -46,7 +46,7 @@ function ell(c: Ctx, x: number, y: number, rx: number, ry: number, fill: string 
   }
 }
 
-function rrect(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
+export function rrect(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
   c.beginPath();
   c.moveTo(x + r, y);
   c.arcTo(x + w, y, x + w, y + h, r);
@@ -56,7 +56,7 @@ function rrect(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
   c.closePath();
 }
 
-function limb(c: Ctx, x1: number, y1: number, x2: number, y2: number, w: number, color: string) {
+export function limb(c: Ctx, x1: number, y1: number, x2: number, y2: number, w: number, color: string) {
   c.strokeStyle = OL;
   c.lineWidth = w + 6;
   c.beginPath();
@@ -68,7 +68,7 @@ function limb(c: Ctx, x1: number, y1: number, x2: number, y2: number, w: number,
   c.stroke();
 }
 
-function shine(c: Ctx, x: number, y: number, rx: number, ry: number, a = 0.55) {
+export function shine(c: Ctx, x: number, y: number, rx: number, ry: number, a = 0.55) {
   c.fillStyle = `rgba(255,255,255,${a})`;
   c.beginPath();
   c.ellipse(x, y, rx, ry, -0.5, 0, Math.PI * 2);
@@ -326,9 +326,11 @@ function drawPugBall(c: Ctx) {
 export const SKINS: { id: string; name: string; need: number; behind?: boolean }[] = [
   { id: 'none', name: 'Zwykły mops', need: 0 },
   { id: 'chef', name: 'Czapka kucharza', need: 2 },
-  { id: 'cape', name: 'Peleryna bohatera', need: 4, behind: true },
-  { id: 'shades', name: 'Fajne okulary', need: 6 },
-  { id: 'crown', name: 'Korona króla', need: 9 },
+  { id: 'cape', name: 'Peleryna bohatera', need: 5, behind: true },
+  { id: 'shades', name: 'Fajne okulary', need: 9 },
+  { id: 'party', name: 'Czapka urodzinowa', need: 16 },
+  { id: 'wizard', name: 'Kapelusz czarodzieja', need: 26 },
+  { id: 'crown', name: 'Korona króla', need: 38 },
 ];
 
 function drawSkin(c: Ctx, id: string, by: number) {
@@ -397,6 +399,40 @@ function drawSkin(c: Ctx, id: string, by: number) {
     c.fillStyle = 'rgba(120,200,255,0.8)';
     c.fillRect(hx - 14, hy - 8, 6, 3);
     c.fillRect(hx + 8, hy - 11, 7, 3);
+  } else if (id === 'party' || id === 'wizard') {
+    c.save();
+    c.translate(hx - 4, hy - 26);
+    c.rotate(-0.25);
+    const wiz = id === 'wizard';
+    c.fillStyle = wiz ? '#3a0ca3' : '#ff4d6d';
+    c.strokeStyle = OL;
+    c.lineWidth = 4.5;
+    c.beginPath();
+    c.moveTo(-18, 4);
+    c.lineTo(wiz ? 6 : 0, wiz ? -46 : -40);
+    c.lineTo(18, 4);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    if (wiz) {
+      c.beginPath();
+      c.ellipse(0, 4, 26, 7, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      star(c, -2, -14, 7, 3, '#ffd23f', 2);
+      star(c, 6, -30, 5, 2, '#ffd23f', 2);
+    } else {
+      c.strokeStyle = '#ffd23f';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(-12, -6);
+      c.lineTo(8, -14);
+      c.moveTo(-7, -20);
+      c.lineTo(5, -26);
+      c.stroke();
+      ell(c, 0, -42, 6, 6, '#7ed957', true, 3);
+    }
+    c.restore();
   } else if (id === 'crown') {
     c.save();
     c.translate(hx, hy - 30);
@@ -425,7 +461,7 @@ function drawSkin(c: Ctx, id: string, by: number) {
   }
 }
 
-function star(c: Ctx, x: number, y: number, r: number, ri: number, fill: string, lw = 3) {
+export function star(c: Ctx, x: number, y: number, r: number, ri: number, fill: string, lw = 3) {
   c.beginPath();
   for (let i = 0; i < 10; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -656,7 +692,7 @@ function drawBoss(c: Ctx, f: number) {
 }
 
 // ====================== PRZEDMIOTY ======================
-function drawBone(c: Ctx, x: number, y: number, w: number, h: number, fill = '#fffaf0') {
+export function drawBone(c: Ctx, x: number, y: number, w: number, h: number, fill = '#fffaf0') {
   const r = h * 0.32;
   c.fillStyle = fill;
   c.strokeStyle = OL;
@@ -726,7 +762,7 @@ function drawSausage(c: Ctx) {
   c.stroke();
 }
 
-function drawHeart(c: Ctx, x: number, y: number, s: number, fill: string | CanvasGradient, lw = 4) {
+export function drawHeart(c: Ctx, x: number, y: number, s: number, fill: string | CanvasGradient, lw = 4) {
   c.beginPath();
   c.moveTo(x, y + s * 0.3);
   c.bezierCurveTo(x, y - s * 0.1, x - s * 0.5, y - s * 0.1, x - s * 0.5, y + s * 0.3);
@@ -756,6 +792,9 @@ export interface Theme {
   dirt: string;
   dirtDark: string;
   plank: string;
+  midStyle?: 'trees' | 'pines' | 'crystals' | 'snowpines' | 'towers';
+  dots?: string[];
+  dark?: boolean;
 }
 
 export const THEMES: Record<string, Theme> = {
@@ -864,6 +903,73 @@ function drawHills(c: Ctx, w: number, h: number, color: string, amp: number, bas
   detail?.(c);
 }
 
+function drawMidDetail(cc: Ctx, th: Theme) {
+  for (let i = 0; i < 7; i++) {
+    const x = 50 + i * 150 + (i % 2) * 30;
+    const y = 260 + Math.sin(i * 2.3) * 22;
+    if (th.midStyle === 'pines' || th.midStyle === 'snowpines') {
+      cc.fillStyle = '#6d4c33';
+      cc.fillRect(x - 5, y + 10, 10, 34);
+      for (let k = 0; k < 3; k++) {
+        cc.fillStyle = th.midStyle === 'pines' ? (k % 2 ? '#2e7d4f' : '#256b43') : '#3f8f6a';
+        cc.beginPath();
+        cc.moveTo(x - 36 + k * 7, y + 18 - k * 26);
+        cc.lineTo(x + 36 - k * 7, y + 18 - k * 26);
+        cc.lineTo(x, y - 26 - k * 26);
+        cc.closePath();
+        cc.fill();
+        cc.strokeStyle = 'rgba(61,36,20,0.35)';
+        cc.lineWidth = 3;
+        cc.stroke();
+        if (th.midStyle === 'snowpines') {
+          cc.fillStyle = '#ffffff';
+          cc.beginPath();
+          cc.moveTo(x - 14 + k * 3, y - 10 - k * 26);
+          cc.lineTo(x + 14 - k * 3, y - 10 - k * 26);
+          cc.lineTo(x, y - 26 - k * 26);
+          cc.closePath();
+          cc.fill();
+        }
+      }
+    } else if (th.midStyle === 'crystals') {
+      const cols = ['#b388ff', '#7fdbff', '#ff9ecf'];
+      for (let k = 0; k < 3; k++) {
+        const h = 50 + ((i + k) % 3) * 24;
+        const xx = x + (k - 1) * 18;
+        cc.fillStyle = cols[(i + k) % 3];
+        cc.beginPath();
+        cc.moveTo(xx - 10, y + 40);
+        cc.lineTo(xx - 8, y + 40 - h);
+        cc.lineTo(xx, y + 26 - h);
+        cc.lineTo(xx + 8, y + 40 - h);
+        cc.lineTo(xx + 10, y + 40);
+        cc.closePath();
+        cc.fill();
+        cc.strokeStyle = 'rgba(30,10,60,0.4)';
+        cc.lineWidth = 3;
+        cc.stroke();
+        cc.fillStyle = 'rgba(255,255,255,0.45)';
+        cc.fillRect(xx - 5, y + 30 - h, 3, h - 10);
+      }
+    } else if (th.midStyle === 'towers') {
+      cc.fillStyle = '#6a4c93';
+      cc.fillRect(x - 22, y - 70, 44, 120);
+      for (let k = 0; k < 4; k++) cc.fillRect(x - 22 + k * 13, y - 82, 8, 14);
+      cc.fillStyle = '#ffd166';
+      cc.fillRect(x - 6, y - 40, 12, 18);
+      cc.fillStyle = '#ff4d6d';
+      cc.beginPath();
+      cc.moveTo(x, y - 120);
+      cc.lineTo(x + 22, y - 112);
+      cc.lineTo(x, y - 104);
+      cc.closePath();
+      cc.fill();
+      cc.fillStyle = '#4a3570';
+      cc.fillRect(x - 1, y - 120, 3, 40);
+    }
+  }
+}
+
 export function makeThemeTextures(scene: Phaser.Scene, th: Theme) {
   const k = th.key;
   canvasTex(scene, `tiles_${k}`, TILE * 9, TILE, (c) => drawTiles(c, th));
@@ -879,6 +985,7 @@ export function makeThemeTextures(scene: Phaser.Scene, th: Theme) {
   });
   canvasTex(scene, `mid_${k}`, 1024, 360, (c) => {
     drawHills(c, 1024, 360, th.mid, 110, 330, 3, 2.1, (cc) => {
+      if (th.midStyle && th.midStyle !== 'trees') return drawMidDetail(cc, th);
       // drzewka
       for (let i = 0; i < 6; i++) {
         const x = 60 + i * 170 + (i % 2) * 40;
@@ -897,7 +1004,8 @@ export function makeThemeTextures(scene: Phaser.Scene, th: Theme) {
       for (let i = 0; i < 24; i++) {
         const x = (i * 1024) / 24 + 12;
         const y = 205 + Math.sin(i) * 10;
-        const colors = ['#ff6b9a', '#ffd23f', '#ffffff', '#b388ff'];
+        const colors = th.dots ?? ['#ff6b9a', '#ffd23f', '#ffffff', '#b388ff'];
+        if (!colors.length) continue;
         ell(cc, x, y, 5, 5, colors[i % 4], true, 2);
         ell(cc, x, y, 2, 2, '#ffb300', false);
       }
