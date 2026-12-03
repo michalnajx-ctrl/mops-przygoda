@@ -1,0 +1,6 @@
+{
+  "appId": "pl.mopsgra.przygoda",
+  "appName": "Mops Przygoda",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false, "backgroundColor": "#7ec8ff" }
+}
