@@ -122,8 +122,8 @@ function level1(): LevelData {
   b.sign(36, 'Uderz głową w pudełko z łapką!');
   b.o('box', 38, 8, { content: 'bones' });
   b.bones(40, 11, 2);
-  b.o('plank', 42, 8, { len: 4 });
-  b.bones(42, 7, 4);
+  b.o('plank', 42, 9, { len: 4 });
+  b.bones(42, 8, 4);
   b.o('treat', 44, 5);
   b.sign(48, 'Flaga z miską to punkt kontrolny.');
   b.o('checkpoint', 50, 11);
