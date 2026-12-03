@@ -515,9 +515,9 @@ export function makeExtraTextures(scene: Phaser.Scene) {
     ell(c, 24, 25, 4, 3, '#d6eefc', false);
   });
   canvasTex(scene, 'bubble', 52, 52, (c) => {
-    ell(c, 26, 26, 21, 21, 'rgba(155,231,255,0.45)', false);
-    c.strokeStyle = '#4ea8de';
-    c.lineWidth = 3.5;
+    ell(c, 26, 26, 21, 21, 'rgba(180,140,255,0.6)', false);
+    c.strokeStyle = '#6a2c91';
+    c.lineWidth = 4.5;
     c.beginPath();
     c.arc(26, 26, 21, 0, Math.PI * 2);
     c.stroke();

@@ -3,7 +3,7 @@ import { TILE, GAME_H, PHYS, textStyle } from '../game/config';
 import { Touch } from '../game/controls';
 import { Sound } from '../game/audio';
 import { Save } from '../game/save';
-import { PUG_FOOT_Y, PUG_H, SKINS } from '../game/textures';
+import { PUG_FOOT_Y, PUG_H, SKINS, THEMES } from '../game/textures';
 import { getLevel, LevelData, LObj, ROWS } from '../levels/levels';
 import { Boss, BossHost, BOSS_INFO } from '../game/bosses';
 import { DECOR } from '../game/art';
@@ -56,6 +56,14 @@ export interface LevelResult {
 }
 
 const PS = 0.6; // skala mopsa
+// kolory unoszących się drobinek w tle (płatki, liście, kryształki, śnieg, iskry)
+const AMBIENT: Record<string, number[]> = {
+  meadow: [0xffb3c6, 0xffffff, 0xffe066],
+  forest: [0x9be27a, 0xffb347, 0xe8c547],
+  cave: [0xb388ff, 0x7fdbff, 0xff9ecf],
+  ice: [0xffffff, 0xe3f6ff, 0xffffff],
+  castle: [0xffb703, 0xff8fab, 0xffd166],
+};
 const FUNNY_STOMP = ['Chrum!', 'Psik!', 'Hrrrum!', 'A-psik!', 'Chrum chrum!'];
 
 export class GameScene extends Phaser.Scene {
@@ -138,6 +146,7 @@ export class GameScene extends Phaser.Scene {
   private projectiles!: Phaser.Physics.Arcade.Group;
   private springs!: Phaser.Physics.Arcade.StaticGroup;
   private icy = false;
+  private springT = 0;
   private arenaWalls?: Phaser.Physics.Arcade.StaticGroup;
   private readonly onPauseKey = () => this.events.emit('pauseRequest');
 
@@ -151,6 +160,7 @@ export class GameScene extends Phaser.Scene {
     this.level = lv;
     this.hearts = 3;
     this.bones = 0;
+    this.bonesTotal = 0;
     this.treats = [false, false, false];
     this.deaths = 0;
     this.turboTime = 0;
@@ -245,6 +255,7 @@ export class GameScene extends Phaser.Scene {
       const f = 0.05 + (i % 3) * 0.04;
       const img = this.add
         .image(0, 40 + (i % 3) * 70 + Math.random() * 30, 'cloud')
+        .setTint(THEMES[th]?.dark ? 0x8f7fc4 : 0xffffff)
         .setScrollFactor(0)
         .setDepth(-9)
         .setScale(0.6 + Math.random() * 0.6)
@@ -265,7 +276,7 @@ export class GameScene extends Phaser.Scene {
         frequency: 700,
         rotate: { start: 0, end: 360 },
         scale: { min: 0.6, max: 1.1 },
-        tint: [0xffb3c6, 0xffffff, 0xffe066],
+        tint: AMBIENT[th] ?? AMBIENT.meadow,
         alpha: 0.85,
       })
       .setScrollFactor(0)
@@ -393,7 +404,7 @@ export class GameScene extends Phaser.Scene {
         } else if (o.t === 'treat') img.setScale(0.75);
         else if (o.t === 'heart') img.setScale(0.7);
         else img.setScale(0.8);
-        const it: Item = { kind: o.t, img, x: cx, y: cy, r: o.t === 'bone' ? 20 : 28, taken: false, phase: Math.random() * 6 };
+        const it: Item = { kind: o.t, img, x: cx, y: cy, r: o.t === 'bone' ? 20 : o.t === 'turbo' ? 42 : 30, taken: false, phase: Math.random() * 6 };
         if (o.t === 'treat') {
           it.treatIdx = nextTreat();
           // błysk wokół smakołyka
@@ -579,7 +590,6 @@ export class GameScene extends Phaser.Scene {
     this.p = this.physics.add.sprite(x, y, 'white').setVisible(false);
     this.pb = this.p.body as Body;
     this.pb.setSize(40, 46, true);
-    this.pb.setMaxVelocityY(PHYS.maxFall);
     this.p.setCollideWorldBounds(true);
     const skin = SKINS.find((s) => s.id === Save.data.skin && s.id !== 'none');
     if (skin?.behind) this.skin = this.add.sprite(x, y, `skin_${skin.id}`, 0).setDepth(9.5).setScale(PS).setOrigin(0.5, PUG_FOOT_Y / PUG_H);
@@ -621,6 +631,9 @@ export class GameScene extends Phaser.Scene {
     if (!(this.pb.touching.down || this.pb.blocked.down)) return;
     this.pb.setVelocityY(-1080);
     this.jumping = false;
+    this.springT = 0.2;
+    this.jumpBuf = 0;
+    this.coyote = 0;
     this.sx = 0.75;
     this.sy = 1.3;
     Sound.boing();
@@ -768,6 +781,8 @@ export class GameScene extends Phaser.Scene {
     // skok z tolerancją (coyote time + bufor)
     this.coyote = onGround ? PHYS.coyote : this.coyote - dt;
     this.jumpBuf = jumpPressed ? PHYS.jumpBuffer : this.jumpBuf - dt;
+    this.springT -= dt;
+    if (this.springT > 0) this.jumpBuf = 0; // trampolina ma pierwszeństwo przed zwykłym skokiem
     if (this.jumpBuf > 0 && this.coyote > 0) {
       b.setVelocityY(-PHYS.jumpVel);
       this.jumpBuf = 0;
@@ -824,6 +839,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     // dziura
+    if (b.velocity.y > PHYS.maxFall) b.setVelocityY(PHYS.maxFall);
     if (this.p.y > GAME_H + 120 && !this.fainted) this.fellInPit();
 
     this.invuln -= dt;

@@ -264,9 +264,50 @@ class AudioEngine {
   poof(delay = 0) {
     this.noise(0.3, 0.2, { type: 'bandpass', freq: 3000, to: 400, q: 1.2, delay });
   }
+  /** Szczeknięcie mopsa: krótkie, chrapliwe „ruf!” przez nos + sapnięcie na końcu. */
   bark() {
-    this.tone(330, 0.13, 'sawtooth', 0.25, { to: 190, filter: 1400 });
-    this.noise(0.08, 0.12, { type: 'bandpass', freq: 1500, q: 2 });
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime;
+    const p = 0.92 + Math.random() * 0.16; // każde szczeknięcie trochę inne
+    // struny głosowe: piła z szybkim skokiem i spadkiem wysokości
+    const o = c.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(300 * p, t);
+    o.frequency.linearRampToValueAtTime(470 * p, t + 0.025);
+    o.frequency.exponentialRampToValueAtTime(260 * p, t + 0.16);
+    // chrypka: szybkie drganie wysokości
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = 55;
+    lg.gain.value = 35;
+    lfo.connect(lg).connect(o.frequency);
+    // „pysk”: dwa formanty jak w sylabie „ruf”
+    const f1 = c.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.value = 650;
+    f1.Q.value = 4;
+    const f2 = c.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.value = 1450;
+    f2.Q.value = 6;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.9, t + 0.012);
+    g.gain.setValueAtTime(0.75, t + 0.07);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    o.connect(f1).connect(g);
+    o.connect(f2).connect(g);
+    g.connect(this.sfxBus);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 0.2);
+    lfo.stop(t + 0.2);
+    // szorstki oddech w trakcie szczeknięcia
+    this.noise(0.12, 0.18, { type: 'bandpass', freq: 1100, to: 700, q: 1.5 });
+    // mopsie sapnięcie nosem na końcu
+    this.noise(0.1, 0.12, { type: 'bandpass', freq: 500, q: 3, delay: 0.2 });
+    this.tone(95, 0.1, 'sawtooth', 0.06, { delay: 0.2, vib: 30, vibRate: 30, filter: 600 });
   }
   hurt() {
     this.tone(640, 0.32, 'triangle', 0.2, { to: 260 });
